@@ -812,6 +812,25 @@ function hasPermission(userId, perm, env, walletConfig) {
   return perms.includes(perm) || perms.includes("all");
 }
 
+const DEFAULT_APP_ORIGIN = "https://ais-dev-ugj4og2xt4jemebqdnyakf-317950271175.asia-east1.run.app";
+function resolveAppOrigin(appOrigin = "", env = null) {
+  const candidates = [
+    appOrigin,
+    env?.MINI_APP_URL,
+    env?.APP_URL,
+    globalThis._envAppUrl,
+    globalThis._appOrigin,
+    DEFAULT_APP_ORIGIN,
+  ];
+  for (const c of candidates) {
+    const s = typeof c === "string" ? c.trim().replace(/\/+$/, "") : "";
+    if (s && /^https:\/\//i.test(s) && !s.includes("MY_APP_URL") && !s.includes("number-bot-10.pages.dev")) {
+      return s;
+    }
+  }
+  return DEFAULT_APP_ORIGIN;
+}
+
 // ============ 3. TELEGRAM API WRAPPER & BUTTONS ============
 function autoClassifyButtonStyle(text, cb = null) {
   if (!text) return "primary";
@@ -1550,20 +1569,17 @@ class BotDB {
 }
 
 // ============ 5. KEYBOARDS ============
-function mainMenuKb(isAdmin = false, showClaimBonus = true, appOrigin = "", uid = "") {
-  const raw = (typeof appOrigin === "string" && /^https:\/\//i.test(appOrigin)) ? appOrigin : (globalThis._appOrigin || "https://number-bot-10.pages.dev");
-  const origin = raw.replace(/\/+$/, "");
-  const uq = uid ? `?uid=${encodeURIComponent(String(uid))}&v=6` : "?v=6";
+function mainMenuKb(isAdmin = false, showClaimBonus = true, _appOrigin = "", _uid = "") {
   const row2 = [{ text: "💰 My Wallet", style: "success" }];
   if (showClaimBonus) row2.push({ text: "💎 Claim Bonus", style: "primary" });
   const rows = [
     [
       { text: "📞 Get Number", style: "success" },
-      { text: "📊 Live Traffic", web_app: { url: `${origin}/traffic-app${uq}` }, style: "success" },
+      { text: "📊 Live Traffic", style: "success" },
     ],
     row2,
     [
-      { text: "🏆 Leaderboard", web_app: { url: `${origin}/leaderboard-app${uq}` }, style: "primary" },
+      { text: "🏆 Leaderboard", style: "primary" },
       { text: "👤 Profile Status", style: "primary" },
     ],
     [
@@ -2316,21 +2332,16 @@ async function formatLeaderboardMessage(db, uid, tg = null) {
   if (!data.top10.length) lines.push("<i>No OTP activity today yet.</i>");
   const myOtps = data.me?.otps || 0;
   const rankStr = data.me?.rank ? `#${data.me.rank}` : "Unranked";
-  lines.push(`\n<blockquote>👤 <b>YOUR STATS (${rankStr}):</b> <b>${myOtps} OTPs</b>\n<i>Tap "🏆 Leaderboard" below to view the live dashboard!</i></blockquote>`);
+  lines.push(`\n<blockquote>👤 <b>YOUR STATS (${rankStr}):</b> <b>${myOtps} OTPs</b>\n<i>Tap "🔄 Refresh" below for live updates.</i></blockquote>`);
   return [premiumizeText(lines.join("\n")), []];
 }
-function leaderboardViewKb(appOrigin = "", plain = false, uid = "") {
-  const raw = (typeof appOrigin === "string" && /^https:\/\//i.test(appOrigin)) ? appOrigin : (globalThis._appOrigin || "https://number-bot-10.pages.dev");
-  const origin = raw.replace(/\/+$/, "");
-  const uq = uid ? `?uid=${encodeURIComponent(String(uid))}&v=6` : "?v=6";
+function leaderboardViewKb(_appOrigin = "", plain = false, _uid = "") {
   if (plain) {
     return ikb([
-      [{ text: "🏆 Leaderboard", web_app: { url: `${origin}/leaderboard-app${uq}` } }],
       [{ text: "🔄 Refresh", callback_data: "refresh_leaderboard" }],
     ]);
   }
   return ikb([
-    [btn("🏆 Leaderboard", { web_app: { url: `${origin}/leaderboard-app${uq}` }, style: "success" })],
     [btn("🔄 Refresh", { callback_data: "refresh_leaderboard", icon_custom_emoji_id: CUSTOM_EMOJIS.refresh, style: "primary" })],
   ]);
 }
@@ -2701,18 +2712,13 @@ function formatBdClock(ts) {
   return `${h}:${m} ${ap}`;
 }
 
-function trafficViewKb(appOrigin = "", plain = false, uid = "") {
-  const raw = (typeof appOrigin === "string" && /^https:\/\//i.test(appOrigin)) ? appOrigin : (globalThis._appOrigin || "https://number-bot-10.pages.dev");
-  const origin = raw.replace(/\/+$/, "");
-  const uq = uid ? `?uid=${encodeURIComponent(String(uid))}&v=6` : "?v=6";
+function trafficViewKb(_appOrigin = "", plain = false, _uid = "") {
   if (plain) {
     return ikb([
-      [{ text: "📊 Live Traffic", web_app: { url: `${origin}/traffic-app${uq}` } }],
       [{ text: "🔄 Refresh Traffic", callback_data: "refresh_traffic" }],
     ]);
   }
   return ikb([
-    [btn("📊 Live Traffic", { web_app: { url: `${origin}/traffic-app${uq}` }, style: "success" })],
     [btn("🔄 Refresh Traffic", { callback_data: "refresh_traffic", icon_custom_emoji_id: CUSTOM_EMOJIS.refresh, style: "primary" })],
   ]);
 }
@@ -4136,6 +4142,8 @@ async function processUploadedNumbers(db, tg, chatId, uid, u, walletConfig, plat
 
 // ============ 7. UPDATE ROUTER (COMMANDS, CALLBACKS, MESSAGES) ============
 async function handleTelegramUpdate(update, env, ctx = null) {
+  const envOrigin = resolveAppOrigin("", env);
+  if (envOrigin) globalThis._envAppUrl = envOrigin;
   const db = new BotDB(env.DB), tg = new TelegramAPI(env.BOT_TOKEN);
   if (update.callback_query && ctx?.waitUntil) {
     ctx.waitUntil(tg.answerCallbackQuery(update.callback_query.id).catch(() => {}));
@@ -5660,7 +5668,7 @@ async function handleTelegramUpdate(update, env, ctx = null) {
           [btn("🔄 Poll APIs Now", { callback_data: "adm_otp_api_poll", style: "primary" }), btn("👥 OTP Group Settings", { callback_data: "adm_otp_group_menu", icon_custom_emoji_id: CUSTOM_EMOJIS.otp_group })],
           [btn("🔙 Back", { callback_data: "adm_panel", icon_custom_emoji_id: CUSTOM_EMOJIS.back })],
         ]);
-        await tg.safeEditMessage(chatId, msgId, `📥 <b>OTP System & Inbox</b>\n\n⚡ <b>Direct Webhook URL (&lt;1s Push):</b>\n<code>https://number-bot-10.pages.dev/api/otp</code>\n<i>(Supports GET &amp; POST: number, sms, service, code, secret)</i>\n\n🔌 <b>Configured REST APIs:</b> ${apis.length}\n📩 <b>User Check OTP Button:</b> ${showCheckBtn ? "🟢 Visible" : "🔴 Hidden"}`, kb);
+        await tg.safeEditMessage(chatId, msgId, `📥 <b>OTP System & Inbox</b>\n\n⚡ <b>Direct Webhook URL (&lt;1s Push):</b>\n<code>${escapeHtml(resolveAppOrigin("", env))}/api/otp</code>\n<i>(Supports GET &amp; POST: number, sms, service, code, secret)</i>\n\n🔌 <b>Configured REST APIs:</b> ${apis.length}\n📩 <b>User Check OTP Button:</b> ${showCheckBtn ? "🟢 Visible" : "🔴 Hidden"}`, kb);
       } else if (data === "adm_toggle_check_otp_btn") {
         walletConfig.show_check_otp_btn = walletConfig.show_check_otp_btn === false;
         await db.saveWalletConfig(walletConfig);
@@ -6995,72 +7003,12 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
+    if (env?.MINI_APP_URL && /^https:\/\//i.test(env.MINI_APP_URL)) globalThis._envAppUrl = env.MINI_APP_URL.trim().replace(/\/+$/, "");
+    else if (env?.APP_URL && /^https:\/\//i.test(env.APP_URL) && !env.APP_URL.includes("MY_APP_URL")) globalThis._envAppUrl = env.APP_URL.trim().replace(/\/+$/, "");
     if (url.origin && /^https:\/\//i.test(url.origin)) globalThis._appOrigin = url.origin;
 
     if (path === "/health") {
       return new Response(JSON.stringify({ ok: true, mode: "single-file-pages-d1" }), { headers: { "Content-Type": "application/json" } });
-    }
-
-    if (path === "/traffic-app") {
-      return new Response(renderTrafficAppHtml(), { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
-    }
-
-    if (path === "/api/traffic") {
-      if (!env.DB) return new Response(JSON.stringify({ ok: false, error: "Missing DB" }), { status: 500, headers: { "Content-Type": "application/json" } });
-      try {
-        const nowMs = Date.now(), tc = globalThis._trafficApiCache;
-        if (tc && (nowMs - tc.ts < 3000)) {
-          return new Response(tc.json, { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
-        }
-        const db = new BotDB(env.DB);
-        const [kvRows, platformsFallback] = await Promise.all([
-          db.d1.prepare("SELECT key, value FROM kv_store WHERE key IN ('wallet_config', 'platforms')").all().catch(() => ({ results: [] })),
-          Promise.resolve(DEFAULT_PLATFORMS),
-        ]);
-        for (const r of (kvRows?.results || [])) {
-          try { db._cache.set(r.key, JSON.parse(r.value)); } catch {}
-        }
-        const [walletConfig, platforms] = await Promise.all([db.getWalletConfig(), db.getPlatforms()]);
-        const data = await getTrafficAppData(db, walletConfig, platforms);
-        const json = JSON.stringify(data);
-        if (data?.ok) globalThis._trafficApiCache = { ts: nowMs, json };
-        return new Response(json, { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
-      } catch (e) {
-        return new Response(JSON.stringify({ ok: false, error: e?.message || "Traffic load error" }), { status: 200, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
-      }
-    }
-
-    if (request.method === "POST" && path === "/api/traffic-try") {
-      if (!env.DB || !env.BOT_TOKEN) return new Response(JSON.stringify({ ok: false, error: "Missing config" }), { status: 500, headers: { "Content-Type": "application/json" } });
-      try {
-        const body = await request.json().catch(() => ({}));
-        const sUid = String(body.uid || "").trim();
-        if (!sUid) return new Response(JSON.stringify({ ok: false, error: "Missing user ID" }), { status: 400, headers: { "Content-Type": "application/json" } });
-        const db = new BotDB(env.DB), tg = new TelegramAPI(env.BOT_TOKEN);
-        await db.preloadCore(sUid);
-        const walletConfig = await db.getWalletConfig(), platforms = await db.getPlatforms();
-        if (!(await ensureMembership(sUid, sUid, null, db, tg, env, walletConfig))) {
-          return new Response(JSON.stringify({ ok: true, joined_required: true }), { headers: { "Content-Type": "application/json" } });
-        }
-        const summary = await db.getAllNumbersSummary();
-        await tg.sendMessage(sUid, `<blockquote><b>${tgEmoji(CUSTOM_EMOJIS.get_number, "📱")} Select a Service</b></blockquote>`, { reply_markup: servicesKbAvailable(summary, walletConfig, platforms) });
-        return new Response(JSON.stringify({ ok: true, mode: "select_service" }), { headers: { "Content-Type": "application/json" } });
-      } catch (e) {
-        return new Response(JSON.stringify({ ok: false, error: e?.message || "Failed" }), { status: 500, headers: { "Content-Type": "application/json" } });
-      }
-    }
-
-    if (path === "/leaderboard-app") {
-      return new Response(renderLeaderboardAppHtml(), { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
-    }
-
-    if (path === "/api/leaderboard") {
-      if (!env.DB) return new Response(JSON.stringify({ ok: false, error: "Missing DB" }), { status: 500, headers: { "Content-Type": "application/json" } });
-      const db = new BotDB(env.DB), tg = env.BOT_TOKEN ? new TelegramAPI(env.BOT_TOKEN) : null;
-      const qUid = url.searchParams.get("uid") || null;
-      await db.preloadCore(qUid);
-      const data = await getLeaderboardAppData(db, qUid, tg);
-      return new Response(JSON.stringify(data), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
     }
 
     if (path === "/setup") {

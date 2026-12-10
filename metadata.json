@@ -1,0 +1,6 @@
+{
+  "name": "Telegram SMS/OTP Bot",
+  "description": "Telegram SMS/OTP bot runner with Cloudflare D1-compatible SQLite persistence, live traffic, and leaderboard mini apps.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
